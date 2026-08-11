@@ -64,6 +64,13 @@ services:
       - key: LOG_LEVEL
         value: INFO
 
+      # Gates the "Load demo data" screen. Without this the app writes a random
+      # password to a local .init_password file — which Render's ephemeral disk
+      # throws away on every restart, making the screen impossible to unlock.
+      # Pinning it here keeps it stable; read the value from the Render dashboard.
+      - key: DB_INIT_PASSWORD
+        generateValue: true
+
       # --- first admin user -------------------------------------------------
       # sync: false  => Render prompts you for these in the dashboard instead
       # of reading them from this file, so no password is committed to git.
