@@ -25,7 +25,8 @@ services:
     runtime: python
     plan: free
     region: singapore
-    branch: main
+    # No `branch:` pin — Render deploys your repository's default branch
+    # (whatever GitHub shows as default, usually `main`).
     buildCommand: "./render-build.sh"
     # Single worker on purpose: the free tier has 512 MB RAM, and the in-memory
     # channel layer (no Redis on free) is per-process, so notifications would
