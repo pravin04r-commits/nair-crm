@@ -24,9 +24,9 @@ python manage.py migrate --noinput
 # that would collide with an admin created by a previous deploy. The admin is
 # re-created by the step below, so nothing is permanently lost.
 if [ "${LOAD_DEMO_DATA:-0}" = "1" ]; then
-  echo "==> Loading demo data (${DEMO_RECORD_COUNT:-500} records per entity)"
+  echo "==> Loading demo data (${DEMO_RECORD_COUNT:-150} records per entity)"
   python manage.py load_demo_data \
-    --records "${DEMO_RECORD_COUNT:-500}" \
+    --records "${DEMO_RECORD_COUNT:-150}" \
     --flush --force
 else
   echo "==> Skipping demo data (set LOAD_DEMO_DATA=1 to enable)"

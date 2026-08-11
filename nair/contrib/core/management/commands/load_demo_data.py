@@ -19,9 +19,11 @@ Fixtures are the ones each app declares in its ``demo_data`` attribute, loaded
 in the order the apps specify.
 """
 
+import contextlib
 import gc
 import json
 import tempfile
+import time
 from pathlib import Path
 
 from django.apps import apps as django_apps
@@ -42,8 +44,9 @@ class Command(BaseCommand):
         parser.add_argument(
             "--records",
             type=int,
-            default=500,
-            help="Max records per entity file (default: 500). Fixtures ship up to 10000.",
+            default=150,
+            help="Max records per entity file (default: 150). Higher values get slow "
+            "on small database instances.",
         )
         parser.add_argument(
             "--flush",
@@ -82,6 +85,25 @@ class Command(BaseCommand):
                         self.stderr.write(f"  ! missing fixture: {file_path}")
 
         return [path for _, path in sorted(data_files, key=lambda item: item[0])]
+
+    @contextlib.contextmanager
+    def auditlog_suppressed(self):
+        """
+        Turn off django-auditlog for the duration of the load, if available.
+
+        Degrades to a no-op on any auditlog version that doesn't expose the
+        context manager — slower, but never a crash.
+        """
+        try:
+            from auditlog.context import disable_auditlog
+        except ImportError:
+            self.stdout.write("  (auditlog suppression unavailable — slower load)")
+            yield
+            return
+
+        self.stdout.write("  (auditlog suppressed for the load)")
+        with disable_auditlog():
+            yield
 
     def fixture_models(self, files):
         """Read the `model` label out of each fixture, preserving load order."""
@@ -227,18 +249,31 @@ class Command(BaseCommand):
         self.stdout.write(f"Loading {len(files)} fixture(s), max {limit} records each")
 
         total = 0
-        for path in files:
-            name = Path(path).name
-            try:
-                with transaction.atomic():
-                    count = self.load_file(path, limit)
-            except Exception as exc:
-                raise CommandError(
-                    f"Failed while loading '{name}' (previous files kept): "
-                    f"{type(exc).__name__}: {exc}"
-                ) from exc
-            total += count
-            self.stdout.write(f"  + {name:<28} {count:>6} records")
+        # settings.AUDITLOG_INCLUDE_ALL_MODELS is True, so every single save
+        # fires a signal and writes a second row to the audit table. Over a few
+        # thousand fixture records on a small Postgres instance that more than
+        # doubles the work for history nobody will ever read. Suppress it for
+        # the duration of the load.
+        with self.auditlog_suppressed():
+            for path in files:
+                name = Path(path).name
+                started = time.monotonic()
+                try:
+                    with transaction.atomic():
+                        count = self.load_file(path, limit)
+                except Exception as exc:
+                    raise CommandError(
+                        f"Failed while loading '{name}' (previous files kept): "
+                        f"{type(exc).__name__}: {exc}"
+                    ) from exc
+                total += count
+                elapsed = time.monotonic() - started
+                # Flushed immediately so the build log shows live progress
+                # instead of appearing to hang.
+                self.stdout.write(
+                    f"  + {name:<28} {count:>6} records  ({elapsed:5.1f}s)"
+                )
+                self.stdout.flush()
 
         self.stdout.write(
             self.style.SUCCESS(f"Demo data loaded — {total} records across {len(files)} files")
