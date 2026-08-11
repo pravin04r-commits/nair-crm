@@ -71,14 +71,19 @@ services:
       - key: DB_INIT_PASSWORD
         generateValue: true
 
-      # Demo seeding. Declared here (rather than added by hand in the dashboard)
-      # so the variable always exists and can simply be flipped to "1".
-      # WARNING: enabling this DELETES all users, loads the sample dataset, then
-      # re-creates the admin below. Only ever use it on a demo instance.
+      # Demo seeding toggle.
+      #
+      # `sync: false` is required, not cosmetic: an env var declared with an
+      # explicit `value:` is blueprint-managed, so Render resets it to that
+      # value on every sync — a toggle you flip in the dashboard would silently
+      # revert. With `sync: false` the dashboard value is authoritative.
+      #
+      # Set LOAD_DEMO_DATA=1 to seed, then set it back to 0. While it is 1,
+      # EVERY deploy wipes all users and reloads the sample dataset.
       - key: LOAD_DEMO_DATA
-        value: "0"
+        sync: false
       - key: DEMO_RECORD_COUNT
-        value: "500"
+        sync: false
 
       # --- first admin user -------------------------------------------------
       # sync: false  => Render prompts you for these in the dashboard instead
