@@ -1,0 +1,49 @@
+[Unit]
+Description=Nair CRM Web Application
+Documentation=https://github.com/nair-solutions/nair-crm
+After=network.target postgresql.service mysql.service redis.service
+Wants=network.target
+Requires=network.target
+
+[Service]
+Type=exec
+User=nair-crm
+Group=nair-crm
+WorkingDirectory=/opt/nair-crm
+Environment=PYTHONPATH=/opt/nair-crm
+EnvironmentFile=-/etc/nair-crm/nair-crm.conf
+ExecStartPre=/bin/bash -c 'source /opt/nair-crm/venv/bin/activate && python manage.py migrate --noinput'
+ExecStartPre=/bin/bash -c 'source /opt/nair-crm/venv/bin/activate && python manage.py collectstatic --noinput'
+ExecStart=/opt/nair-crm/venv/bin/gunicorn \
+    --bind 127.0.0.1:8000 \
+    --workers 3 \
+    --threads 2 \
+    --timeout 120 \
+    --access-logfile /var/log/nair-crm/access.log \
+    --error-logfile /var/log/nair-crm/error.log \
+    --log-level info \
+    --capture-output \
+    nair.wsgi:application
+ExecReload=/bin/kill -s HUP $MAINPID
+KillMode=mixed
+TimeoutStopSec=30
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/nair-crm /var/log/nair-crm /opt/nair-crm/media
+NoNewPrivileges=true
+RuntimeDirectory=nair-crm
+RuntimeDirectoryMode=0755
+
+# Resource limits
+LimitNOFILE=65536
+LimitNPROC=4096
+
+# Restart policy
+Restart=always
+RestartSec=10
+StartLimitInterval=300
+StartLimitBurst=5
+
+[Install]
+WantedBy=multi-user.target

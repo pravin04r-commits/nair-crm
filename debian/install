@@ -1,0 +1,4 @@
+# File installation mapping for nair-crm package
+# Format: source_path destination_path
+
+debian/nair-crm.service usr/lib/systemd/system/

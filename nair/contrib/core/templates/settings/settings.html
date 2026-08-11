@@ -1,0 +1,121 @@
+{% extends "index.html" %}
+{% block content %}
+    <div class="modelcontent settings-page">
+        <div id="mainContent" class="p-4">
+            {% if settings_menu %}
+                <h3 class="text-md font-semibold">{% trans 'Settings' %}</h3>
+                <p class="text-xs text-gray-500">{% trans 'Manage your company, users, and system configuration.' %}</p>
+                <div class="grid grid-cols-12 gap-3 pt-3">
+                    <div class="col-span-12 xl:col-span-2">
+                        <div
+                            id="settings-sidebar"
+                            class="bg-white rounded-xl [box-shadow:0px_0px_20px_0px_rgb(0_0_0_/_5%)]"
+                        >
+                            <div class="p-4 pb-3">
+                                <div class="relative" id="settings-search-wrapper">
+                                    <input
+                                        type="text"
+                                        id="settings-search-input"
+                                        name="q"
+                                        placeholder="{% trans 'Search settings...' %}"
+                                        class="w-full h-9 pl-9 pr-8 rounded-lg border border-dark-50 bg-slate-50 text-[13px] text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:ring-2 focus:ring-primary-100 transition"
+                                        autocomplete="off"
+                                        hx-get="{% url 'core:settings_search' %}"
+                                        hx-target="#settings-search-results"
+                                        hx-swap="outerHTML"
+                                        hx-trigger="keyup changed delay:400ms, search, focus[this.value.length > 0]"
+                                        hx-indicator="#settings-search-indicator"
+                                    >
+                                    <i class="fas fa-search absolute left-[10px] top-[9px] text-dark-400"></i>
+                                    <i id="settings-search-indicator" class="htmx-indicator fas fa-spinner fa-spin absolute right-[10px] top-[9px] text-dark-400"></i>
+                                    <div id="settings-search-results" class="absolute left-0 right-0 top-[calc(100%+4px)] z-20 hidden"></div>
+                                </div>
+                            </div>
+                            {% include "settings/_settings_menu_list.html" %}
+                        </div>
+                    </div>
+
+                    <!-- Company Information Card -->
+                    {% has_perm "core.view_company" as can_view_company %}
+                    <div class="col-span-12 xl:col-span-10">
+                        <div
+                            class="bg-white rounded-xl [box-shadow:0px_0px_20px_0px_rgb(0_0_0_/_5%)] p-5 h-[calc(_100vh_-_140px_)]"
+                            id="settings-content"
+                        >
+                            {% block settings %}
+                                <div
+                                    id="default-loader"
+                                    {% if can_view_company %}
+                                        hx-get="{% url 'core:company_information' %}?{{ request.GET.urlencode }}"
+                                        hx-target="#settings-content"
+                                        hx-select="#company-information"
+                                        hx-trigger="load"
+                                        hx-push-url="true"
+                                        hx-select-oob="#settings-sidebar"
+                                    {% else %}
+                                        data-auto-load="true"
+                                    {% endif %}
+                                >
+                                </div>
+                            {% endblock %}
+                        </div>
+                    </div>
+                </div>
+            {% else %}
+                {% include "error/settings_403.html" with embed=True %}
+            {% endif %}
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", function() {
+            const autoLoader = document.getElementById("default-loader");
+
+            if (autoLoader && autoLoader.dataset.autoLoad === "true") {
+                const firstLink = document.querySelector("#settings-sidebar ul li a[role='button']");
+                if (firstLink) {
+                    firstLink.click();
+                }
+            }
+        });
+
+        document.body.addEventListener("settingsSearchStillWarming", function () {
+            const input = document.getElementById("settings-search-input");
+            if (!input || !input.value.trim()) {
+                return;
+            }
+            const queryAtTrigger = input.value;
+            setTimeout(function () {
+                if (input.value === queryAtTrigger) {
+                    htmx.trigger(input, "search");
+                }
+            }, 1500);
+        });
+
+        function closeSettingsSearchResults() {
+            const results = document.getElementById("settings-search-results");
+            if (results) {
+                results.classList.add("hidden");
+            }
+        }
+
+        document.addEventListener("click", function (event) {
+            const wrapper = document.getElementById("settings-search-wrapper");
+            if (wrapper && !wrapper.contains(event.target)) {
+                closeSettingsSearchResults();
+            }
+        });
+
+        document.addEventListener("keydown", function (event) {
+            if (event.key === "Escape") {
+                closeSettingsSearchResults();
+            }
+        });
+
+        document.body.addEventListener("keyup", function (event) {
+            if (event.target && event.target.id === "settings-search-input" && !event.target.value.trim()) {
+                closeSettingsSearchResults();
+            }
+        });
+    </script>
+{% endblock content %}

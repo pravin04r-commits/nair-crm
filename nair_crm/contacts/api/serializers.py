@@ -1,0 +1,38 @@
+"""
+Serializers for nair_crm.contacts models
+"""
+
+# Third-party imports (other)
+from rest_framework import serializers
+
+# First party imports (Nair)
+from nair.contrib.core.api.serializers import NairUserSerializer
+
+# Local imports
+from nair_crm.contacts.models import Contact
+
+
+class ContactSerializer(serializers.ModelSerializer):
+    """Serializer for Contact model"""
+
+    contact_owner_details = NairUserSerializer(
+        source="contact_owner", read_only=True
+    )
+    parent_contact_details = serializers.SerializerMethodField()
+
+    class Meta:
+        """Meta options for ContactSerializer."""
+
+        model = Contact
+        fields = "__all__"
+
+    def get_parent_contact_details(self, obj):
+        """Return minimal details of parent contact if present"""
+        if obj.parent_contact:
+            return {
+                "id": obj.parent_contact.id,
+                "first_name": obj.parent_contact.first_name,
+                "last_name": obj.parent_contact.last_name,
+                "email": obj.parent_contact.email,
+            }
+        return None

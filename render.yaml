@@ -1,0 +1,74 @@
+# ---------------------------------------------------------------------------
+# Render Blueprint — N.A.I.R. Solutions CRM
+#
+# Deploy: push this repo to GitHub, then in Render choose
+#   New +  ->  Blueprint  ->  select the repo.
+# Render reads this file and provisions the database + web service together.
+#
+# Everything below sits on Render's free tier. Two things to know about it:
+#   * The web service sleeps after ~15 minutes of inactivity; the next request
+#     takes ~50s to wake it. Fine for a demo, not for a client-facing site.
+#   * The free Postgres instance expires 30 days after creation. Upgrade to a
+#     paid plan (or recreate it) before then if the demo needs to stay up.
+# ---------------------------------------------------------------------------
+
+databases:
+  - name: nair-crm-db
+    databaseName: nair_crm
+    user: nair_crm
+    plan: free
+    region: singapore
+
+services:
+  - type: web
+    name: nair-crm
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: "./render-build.sh"
+    # Single worker on purpose: the free tier has 512 MB RAM, and the in-memory
+    # channel layer (no Redis on free) is per-process, so notifications would
+    # only reach one worker anyway.
+    startCommand: >-
+      uvicorn nair.asgi:application
+      --host 0.0.0.0
+      --port $PORT
+      --workers 1
+      --lifespan off
+      --ws-ping-interval 20
+      --ws-ping-timeout 20
+      --log-level info
+    healthCheckPath: /health/
+    envVars:
+      # --- database ---------------------------------------------------------
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nair-crm-db
+          property: connectionString
+
+      # --- Django core ------------------------------------------------------
+      - key: SECRET_KEY
+        generateValue: true          # Render generates and stores a strong key
+      - key: DEBUG
+        value: "0"
+      - key: ENVIRONMENT
+        value: production
+      - key: ALLOWED_HOSTS
+        value: ".onrender.com,localhost,127.0.0.1"
+      - key: CSRF_TRUSTED_ORIGINS
+        value: "https://*.onrender.com"
+      - key: PYTHON_VERSION
+        value: "3.13.4"
+      - key: LOG_LEVEL
+        value: INFO
+
+      # --- first admin user -------------------------------------------------
+      # sync: false  => Render prompts you for these in the dashboard instead
+      # of reading them from this file, so no password is committed to git.
+      - key: DJANGO_SUPERUSER_USERNAME
+        sync: false
+      - key: DJANGO_SUPERUSER_PASSWORD
+        sync: false
+      - key: DJANGO_SUPERUSER_EMAIL
+        sync: false
