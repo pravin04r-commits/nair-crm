@@ -126,8 +126,22 @@ class Command(BaseCommand):
             quoted = ", ".join(
                 connection.ops.quote_name(m._meta.db_table) for m in models
             )
-            with connection.cursor() as cursor:
-                cursor.execute(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE")
+            # TRUNCATE needs an ACCESS EXCLUSIVE lock. The previous deploy is
+            # still serving traffic during a build, so a request mid-transaction
+            # can hold us off. Time out rather than hang the build for minutes.
+            try:
+                with transaction.atomic():
+                    with connection.cursor() as cursor:
+                        cursor.execute("SET LOCAL lock_timeout = '45s'")
+                        cursor.execute(
+                            f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE"
+                        )
+            except Exception as exc:
+                raise CommandError(
+                    f"Could not clear demo tables: {type(exc).__name__}: {exc}\n"
+                    "If this is a lock timeout, the running instance was busy — "
+                    "retry the deploy."
+                ) from exc
             self.stdout.write("  cleared via TRUNCATE ... RESTART IDENTITY CASCADE")
             return
 
