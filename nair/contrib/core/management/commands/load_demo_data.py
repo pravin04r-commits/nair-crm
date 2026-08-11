@@ -27,7 +27,7 @@ from pathlib import Path
 from django.apps import apps as django_apps
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.db import connection, transaction
 
 from nair.auth.models import User
 from nair.contrib.core.views.load_data import inject_timestamps_into_fixture_data
@@ -82,6 +82,72 @@ class Command(BaseCommand):
                         self.stderr.write(f"  ! missing fixture: {file_path}")
 
         return [path for _, path in sorted(data_files, key=lambda item: item[0])]
+
+    def fixture_models(self, files):
+        """Read the `model` label out of each fixture, preserving load order."""
+        labels = []
+        for path in files:
+            with open(path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            if isinstance(data, list) and data:
+                label = data[0].get("model")
+                if label and label not in labels:
+                    labels.append(label)
+        return labels
+
+    def flush_demo_tables(self, files):
+        """
+        Empty every table the fixtures own, plus anything pointing at them.
+
+        A plain ``User.objects.all().delete()`` cannot work here: Account,
+        Contact, Lead, Opportunity and ListColumnVisibility all reference the
+        user with ``on_delete=PROTECT``, so Django refuses the delete rather
+        than cascading. PROTECT is a Django-level rule, not a database one.
+
+        On PostgreSQL, TRUNCATE ... CASCADE clears the target tables and every
+        table with a foreign key into them, in one statement and in the right
+        order. Other backends fall back to deleting dependants first.
+        """
+        labels = self.fixture_models(files)
+        models = []
+        for label in labels:
+            try:
+                models.append(django_apps.get_model(label))
+            except LookupError:
+                self.stderr.write(f"  ! unknown model in fixture: {label}")
+
+        if not models:
+            self.stdout.write("Nothing to flush.")
+            return
+
+        self.stdout.write(f"Flushing {len(models)} table(s) and their dependants...")
+
+        if connection.vendor == "postgresql":
+            quoted = ", ".join(
+                connection.ops.quote_name(m._meta.db_table) for m in models
+            )
+            with connection.cursor() as cursor:
+                cursor.execute(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE")
+            self.stdout.write("  cleared via TRUNCATE ... RESTART IDENTITY CASCADE")
+            return
+
+        # Portable fallback (SQLite/MySQL local dev): breadth-first walk of
+        # incoming relations, deleting the deepest dependants first.
+        seen, ordered, queue = set(models), [], list(models)
+        while queue:
+            model = queue.pop(0)
+            for rel in model._meta.related_objects:
+                child = rel.related_model
+                if child not in seen:
+                    seen.add(child)
+                    ordered.append(child)
+                    queue.append(child)
+
+        for model in reversed(ordered):
+            model.objects.all().delete()
+        for model in reversed(models):
+            model.objects.all().delete()
+        self.stdout.write(f"  cleared {len(seen)} table(s) by ordered delete")
 
     def load_file(self, filename, limit):
         """Load one fixture, truncated to `limit` records and re-timestamped."""
@@ -142,9 +208,7 @@ class Command(BaseCommand):
             return
 
         if do_flush:
-            deleted = User.objects.count()
-            self.stdout.write(f"Flushing {deleted} existing user(s)...")
-            User.objects.all().delete()
+            self.flush_demo_tables(files)
 
         self.stdout.write(f"Loading {len(files)} fixture(s), max {limit} records each")
 
