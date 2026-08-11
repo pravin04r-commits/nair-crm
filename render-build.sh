@@ -17,6 +17,21 @@ python manage.py collectstatic --noinput
 echo "==> Applying database migrations"
 python manage.py migrate --noinput
 
+# Seed the sample dataset (accounts, contacts, leads, opportunities, campaigns)
+# so the demo has something to show. Opt-in: set LOAD_DEMO_DATA=1 in Render.
+#
+# --flush clears users first, because the fixtures carry explicit primary keys
+# that would collide with an admin created by a previous deploy. The admin is
+# re-created by the step below, so nothing is permanently lost.
+if [ "${LOAD_DEMO_DATA:-0}" = "1" ]; then
+  echo "==> Loading demo data (${DEMO_RECORD_COUNT:-500} records per entity)"
+  python manage.py load_demo_data \
+    --records "${DEMO_RECORD_COUNT:-500}" \
+    --flush --force
+else
+  echo "==> Skipping demo data (set LOAD_DEMO_DATA=1 to enable)"
+fi
+
 # Seed an initial superuser when credentials are supplied via the dashboard.
 # The command is a no-op if the username already exists, so it is safe to
 # leave enabled across redeploys.
