@@ -19,6 +19,7 @@ Fixtures are the ones each app declares in its ``demo_data`` attribute, loaded
 in the order the apps specify.
 """
 
+import gc
 import json
 import tempfile
 from pathlib import Path
@@ -92,6 +93,15 @@ class Command(BaseCommand):
             return 1
 
         subset = data[:limit] if limit else data
+
+        # The shipped fixtures are large (account.json alone is 24 MB / 15k rows)
+        # and Render's free tier only has 512 MB. Drop the full parse as soon as
+        # the slice is taken so peak memory tracks the subset, not the file.
+        if limit and len(data) > limit:
+            subset = list(subset)
+            del data
+            gc.collect()
+
         inject_timestamps_into_fixture_data(subset)
 
         with tempfile.NamedTemporaryFile(
@@ -139,14 +149,18 @@ class Command(BaseCommand):
         self.stdout.write(f"Loading {len(files)} fixture(s), max {limit} records each")
 
         total = 0
-        try:
-            with transaction.atomic():
-                for path in files:
+        for path in files:
+            name = Path(path).name
+            try:
+                with transaction.atomic():
                     count = self.load_file(path, limit)
-                    total += count
-                    self.stdout.write(f"  + {Path(path).name:<28} {count:>6} records")
-        except Exception as exc:
-            raise CommandError(f"Demo data load failed, rolled back: {exc}") from exc
+            except Exception as exc:
+                raise CommandError(
+                    f"Failed while loading '{name}' (previous files kept): "
+                    f"{type(exc).__name__}: {exc}"
+                ) from exc
+            total += count
+            self.stdout.write(f"  + {name:<28} {count:>6} records")
 
         self.stdout.write(
             self.style.SUCCESS(f"Demo data loaded — {total} records across {len(files)} files")

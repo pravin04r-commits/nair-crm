@@ -71,6 +71,15 @@ services:
       - key: DB_INIT_PASSWORD
         generateValue: true
 
+      # Demo seeding. Declared here (rather than added by hand in the dashboard)
+      # so the variable always exists and can simply be flipped to "1".
+      # WARNING: enabling this DELETES all users, loads the sample dataset, then
+      # re-creates the admin below. Only ever use it on a demo instance.
+      - key: LOAD_DEMO_DATA
+        value: "0"
+      - key: DEMO_RECORD_COUNT
+        value: "500"
+
       # --- first admin user -------------------------------------------------
       # sync: false  => Render prompts you for these in the dashboard instead
       # of reading them from this file, so no password is committed to git.
